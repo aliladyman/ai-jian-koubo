@@ -6,7 +6,7 @@
  * 1. 提供静态文件服务（review.html, audio.mp3）
  * 2. POST /api/fcpxml - 接收删除列表，导出 FCPXML 工程文件（可导入剪映 / Final Cut Pro）
  *
- * 本地补丁 2026-07-20（经用户拍板破例修改，说明见 remotion-video/docs/ai-jian-koubo-local-patch.md）：
+ * 本地扩展 2026-07-20：
  * 3. POST /api/corrections      - 审查页双击改字 → 写 <片>/分镜/字幕纠错.json（或全局专名词典）
  * 4. POST /api/captions-preview - 字幕断行预览：临时 fcpxml → build_cut_timeline.js → 字幕断行.js
  *                                 → 逐行套两级纠错词典（与合成同引擎同脚本同参数）

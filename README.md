@@ -3,7 +3,6 @@
 > 本仓库 fork 自 [栗氪聊AI 的 ai-jian-koubo](https://github.com/lcbuaaliu/ai-jian-koubo)（它又源自 videocut-skills），在原版基础上做了导出、审核页、剪辑安全和转录守卫等改进，改了什么见下方「这个版本新增了什么」和 [CHANGELOG.md](CHANGELOG.md)。遵循原项目的 AGPL-3.0 协议。
 
 一个**剪口播视频的 coding-agent skill**:自动转录 → AI 识别口误/口癖/静音 → 网页波形审核 → 一键导出剪映草稿（也可导出 FCPXML / MP4 / SRT）,在剪映或 Final Cut Pro 里完成最后一刀。核心是一份 [`SKILL.md`](SKILL.md),**任何支持 skill、能读文件、能跑 shell 的 coding agent 都能装来用**,不绑定特定工具。
-> 这个项目灵感最初来源于GitHub开源项目 videocut-skills，为了适配我自己的剪辑工作流，重写和扩展了工程导出、前端交互、视频预览、核心剪辑逻辑、语音识别和音频识别字幕等功能
 
 ![审核页界面](assets/review-ui.png)
 
