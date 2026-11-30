@@ -21,7 +21,7 @@
  */
 'use strict';
 const fs = require('fs');
-const { execSync } = require('child_process');
+const { execFileSync } = require('child_process');
 
 const DEFAULTS = {
   sampleRate: 8000,
@@ -34,7 +34,8 @@ const DEFAULTS = {
 };
 
 function decodeEnvelope(audioFile, SR, frameMs) {
-  const pcm = execSync(`ffmpeg -i "${audioFile}" -ac 1 -ar ${SR} -f s16le -`, { maxBuffer: 1 << 29 });
+  // 参数用数组传、不经 shell：路径里的特殊字符不会被当成命令执行
+  const pcm = execFileSync('ffmpeg', ['-i', 'file:' + audioFile, '-ac', '1', '-ar', String(SR), '-f', 's16le', '-'], { maxBuffer: 1 << 29 });
   const N = Math.floor(pcm.length / 2);
   const win = Math.round(SR * frameMs / 1000);
   const env = [];
@@ -106,7 +107,7 @@ function reclaim({ audioFile, words, baseSilence = [], opts = {} }) {
   return { merged, reclaimedCount: reclaimed.length };
 }
 
-module.exports = { reclaim, DEFAULTS };
+module.exports = { reclaim, DEFAULTS, decodeEnvelope };
 
 if (require.main === module) {
   const [audioFile, wordsFile, inSil, outSil] = process.argv.slice(2);

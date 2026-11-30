@@ -133,7 +133,7 @@ node "$SKILL_DIR/scripts/doctor.js"
 
 ```bash
 SKILL_DIR="<本 skill 的安装目录>"   # 见上方「路径约定」
-VIDEO_PATH="/path/to/视频.mp4"
+VIDEO_PATH='/path/to/视频.mp4'   # 用单引号：路径里的 $、反引号、双引号都不会被 shell 解释；路径本身含单引号 ' 时写成 '\''
 # 一片一夹约定：产物落在源片所在文件夹的 剪口播/ 下，
 # 便于「源片+产物」同处、源片不挪窝、批量按文件夹扫。
 BASE_DIR="$(dirname "$VIDEO_PATH")/剪口播"
@@ -276,7 +276,7 @@ bash "$SKILL_DIR/scripts/serve_review.sh" \
 > 审核网页要这个本地服务**一直监听端口**。但各 agent 对后台进程的处理不同：
 > - **Claude Code** 有常驻进程管理器，会在整个会话期间替你保活后台进程 → 直接 `&` 也没事；
 > - **某些 agent（如 Codex）** 把每条命令放在临时子进程/沙箱里，命令一返回就**回收整棵进程树**
->   （连 `nohup`/`disown` 的子进程也杀）→ 端口失联，浏览器报「localhost 拒绝了连接请求」。
+>   （连 `nohup`/`disown` 的子进程也杀）→ 端口失联，浏览器报「127.0.0.1 拒绝了连接请求」。
 >
 > 所以**不要依赖 agent 替你保活**。`serve_review.sh` 改在 OS 层另起一个真正的终端窗口前台运行
 > （macOS 写可双击的 `.command` 并 `open`；Linux/Windows 起对应终端），它由系统拥有、不随 agent

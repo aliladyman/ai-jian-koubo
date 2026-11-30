@@ -45,9 +45,14 @@ if [[ ! "$AUDIO_INPUT" =~ ^https?:// ]]; then
 fi
 
 mkdir -p "$OUT_DIR"
-REQ=$(mktemp /tmp/flash_req_XXXXX.json)
-HDR=$(mktemp /tmp/flash_hdr_XXXXX.txt)
-trap 'rm -f "$REQ" "$HDR"' EXIT
+# macOS 自带 mktemp 只替换结尾的 X，X 后面不能再接后缀，否则文件名固定、并发或残留时会失败
+REQ=$(mktemp /tmp/flash_req.XXXXXX) || exit 1
+HDR=$(mktemp /tmp/flash_hdr.XXXXXX) || exit 1
+KEY_HDR=$(mktemp /tmp/flash_key.XXXXXX) || exit 1
+trap 'rm -f "$REQ" "$HDR" "$KEY_HDR"' EXIT
+# API Key 写进只有自己能读的临时文件（mktemp 建的文件权限 600），用 -H @文件 交给 curl，
+# 不出现在命令行参数里（ps 能看到命令行参数）。printf 是 shell 内建命令，不会产生带 key 的进程。
+printf 'X-Api-Key: %s\n' "$API_KEY" > "$KEY_HDR"
 
 echo "🎤 火山引擎 极速版 转录..."
 echo "   输入: $AUDIO_INPUT"
@@ -55,7 +60,7 @@ volc_build_request "$AUDIO_INPUT" "$REQ"
 
 HTTP_CODE=$(curl -s -o "$OUT_DIR/volcengine_v3_result.json" -D "$HDR" -w "%{http_code}" \
   -X POST "https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash" \
-  -H "X-Api-Key: $API_KEY" \
+  -H "@$KEY_HDR" \
   -H "X-Api-Resource-Id: volc.bigasr.auc_turbo" \
   -H "X-Api-Request-Id: $(volc_gen_request_id)" \
   -H "X-Api-Sequence: -1" \

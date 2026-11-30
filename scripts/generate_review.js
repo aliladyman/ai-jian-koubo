@@ -8,7 +8,16 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
+
+// 跑 ffmpeg 分析滤镜并返回 stderr（volumedetect / silencedetect 的结果写在 stderr）。
+// 参数用数组传、不经 shell：片子文件夹名里有 $()、反引号、引号时不会被当成命令执行，也不会因引号失败。
+function ffmpegStderr(args) {
+  const r = spawnSync('ffmpeg', args, { encoding: 'utf8', maxBuffer: 1 << 26 });
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error('ffmpeg 退出码 ' + r.status + '：' + String(r.stderr || '').slice(-300));
+  return r.stderr;
+}
 
 const subtitlesFile = process.argv[2];
 const autoSelectedFile = process.argv[3];
@@ -91,7 +100,7 @@ const silenceOut = path.join(outDir, 'silence_periods.json');
 let audioDuration = 0;
 try {
   audioDuration = parseFloat(
-    execSync(`ffprobe -v error -show_entries format=duration -of csv=p=0 "file:${audioDst}"`).toString().trim()
+    execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', 'file:' + audioDst]).toString().trim()
   ) || 0;
 } catch (e) {
   console.warn('⚠️  ffprobe 读取音频时长失败: ' + e.message);
@@ -99,9 +108,7 @@ try {
 
 try {
   // 取峰值音量，自适应计算静音阈值（峰值不受停顿多少影响，比均值更稳定）
-  const volRaw = execSync(
-    `ffmpeg -i "${audioDst}" -af volumedetect -f null - 2>&1`
-  ).toString();
+  const volRaw = ffmpegStderr(['-i', 'file:' + audioDst, '-af', 'volumedetect', '-f', 'null', '-']);
   const maxMatch = volRaw.match(/max_volume:\s*([-\d.]+)\s*dB/);
   let SILENCE_DB = -35; // 默认兜底
   if (maxMatch) {
@@ -112,9 +119,7 @@ try {
     console.warn('⚠️  无法读取峰值音量，使用默认阈值 -35dB');
   }
 
-  const raw = execSync(
-    `ffmpeg -i "${audioDst}" -af silencedetect=noise=${SILENCE_DB.toFixed(1)}dB:d=${SILENCE_MIN_DUR} -f null - 2>&1`
-  ).toString();
+  const raw = ffmpegStderr(['-i', 'file:' + audioDst, '-af', `silencedetect=noise=${SILENCE_DB.toFixed(1)}dB:d=${SILENCE_MIN_DUR}`, '-f', 'null', '-']);
   const ss = [...raw.matchAll(/silence_start: ([\d.]+)/g)];
   const se = [...raw.matchAll(/silence_end: ([\d.]+)/g)];
   const periods = ss.map((m, i) => ({
@@ -151,7 +156,7 @@ try {
   // 目标采样点：约 150 点/秒，封顶 60000。点更密 → 放大时波形有真实细节、不阶梯，
   // 渲染端再做插值+平滑画成填充包络（贴近剪映/FCP）。60000 浮点 ≈ 300KB，长视频内存仍可控。
   const pointsTarget = Math.min(60000, Math.max(2000, Math.round(audioDuration * 150)));
-  const pcm = execSync(`ffmpeg -i "${audioDst}" -ac 1 -ar ${SR} -f s16le -`, { maxBuffer: 1 << 28 });
+  const pcm = execFileSync('ffmpeg', ['-i', 'file:' + audioDst, '-ac', '1', '-ar', String(SR), '-f', 's16le', '-'], { maxBuffer: 1 << 28 });
   const sampleCount = Math.floor(pcm.length / 2);
   const bucket = Math.max(1, Math.ceil(sampleCount / pointsTarget));
   const peaks = [];

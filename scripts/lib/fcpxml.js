@@ -140,6 +140,8 @@ function buildFcpxml({ videoFile, deleteList, silencePeriods, cutOpts }) {
   const outputPath = path.resolve(`${baseName}_cut.fcpxml`);
 
   const videoSrc = fileUri(path.resolve(videoFile));
+  // 文件名放进 XML 属性前先转义：名字里有 &、<、" 时（如「Q&A 实测.mp4」）工程文件才合法
+  const xmlBaseName = String(baseName).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 
   // asset 时长也向上取到完整源帧，避免最后一帧的 clip 超出声明时长。
   const assetDurationTicks = Math.ceil(duration * fpsNum / fpsDen - 1e-9) * fpsDen;
@@ -152,7 +154,7 @@ function buildFcpxml({ videoFile, deleteList, silencePeriods, cutOpts }) {
     const durTicks = (seg.endFrame - seg.startFrame) * fpsDen;
     const offsetTicks = timelineOffsetTicks;
     timelineOffsetTicks += durTicks;
-    return `            <asset-clip name="${baseName}" offset="${offsetTicks}/${fpsNum}s" ref="r1" start="${startTicks}/${fpsNum}s" duration="${durTicks}/${fpsNum}s" audioRole="dialogue" format="r2" tcFormat="NDF" />`;
+    return `            <asset-clip name="${xmlBaseName}" offset="${offsetTicks}/${fpsNum}s" ref="r1" start="${startTicks}/${fpsNum}s" duration="${durTicks}/${fpsNum}s" audioRole="dialogue" format="r2" tcFormat="NDF" />`;
   }).join('\n');
 
   const totalTicks = timelineOffsetTicks;
@@ -163,11 +165,11 @@ function buildFcpxml({ videoFile, deleteList, silencePeriods, cutOpts }) {
 <fcpxml version="1.8">
   <resources>
     <format id="r2" frameDuration="${frameDuration}" width="${width}" height="${height}" colorSpace="1-1-1 (Rec. 709)" />
-    <asset id="r1" name="${baseName}" src="${videoSrc}" start="0/1s" duration="${assetDurationTicks}/${fpsNum}s" format="r2" hasAudio="1" hasVideo="1" audioSources="1" audioChannels="2" audioRate="48k" />
+    <asset id="r1" name="${xmlBaseName}" src="${videoSrc}" start="0/1s" duration="${assetDurationTicks}/${fpsNum}s" format="r2" hasAudio="1" hasVideo="1" audioSources="1" audioChannels="2" audioRate="48k" />
   </resources>
   <library>
-    <event name="${baseName}_剪辑" uid="${uuid()}">
-      <project name="${baseName}_cut" uid="${uuid()}">
+    <event name="${xmlBaseName}_剪辑" uid="${uuid()}">
+      <project name="${xmlBaseName}_cut" uid="${uuid()}">
         <sequence duration="${totalTicks}/${fpsNum}s" format="r2" tcStart="0/1s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">
           <spine>
 ${clips}

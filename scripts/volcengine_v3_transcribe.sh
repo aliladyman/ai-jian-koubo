@@ -36,12 +36,17 @@ if [[ ! "$AUDIO_INPUT" =~ ^https?:// ]] && [ ! -f "$AUDIO_INPUT" ]; then
 fi
 mkdir -p "$OUT_DIR"
 
-REQ=$(mktemp /tmp/v3_req_XXXXX.json)
-SUB_HDR=$(mktemp /tmp/v3_subhdr_XXXXX.txt)
-SUB_BODY=$(mktemp /tmp/v3_subbody_XXXXX.json)
-Q_HDR=$(mktemp /tmp/v3_qhdr_XXXXX.txt)
-Q_BODY=$(mktemp /tmp/v3_qbody_XXXXX.json)
-trap 'rm -f "$REQ" "$SUB_HDR" "$SUB_BODY" "$Q_HDR" "$Q_BODY"' EXIT
+# macOS 自带 mktemp 只替换结尾的 X，X 后面不能再接后缀，否则文件名固定、并发或残留时会失败
+REQ=$(mktemp /tmp/v3_req.XXXXXX) || exit 1
+SUB_HDR=$(mktemp /tmp/v3_subhdr.XXXXXX) || exit 1
+SUB_BODY=$(mktemp /tmp/v3_subbody.XXXXXX) || exit 1
+Q_HDR=$(mktemp /tmp/v3_qhdr.XXXXXX) || exit 1
+Q_BODY=$(mktemp /tmp/v3_qbody.XXXXXX) || exit 1
+KEY_HDR=$(mktemp /tmp/v3_key.XXXXXX) || exit 1
+trap 'rm -f "$REQ" "$SUB_HDR" "$SUB_BODY" "$Q_HDR" "$Q_BODY" "$KEY_HDR"' EXIT
+# API Key 写进只有自己能读的临时文件（mktemp 建的文件权限 600），用 -H @文件 交给 curl，
+# 不出现在命令行参数里（ps 能看到命令行参数）。printf 是 shell 内建命令，不会产生带 key 的进程。
+printf 'X-Api-Key: %s\n' "$API_KEY" > "$KEY_HDR"
 
 REQUEST_ID=$(volc_gen_request_id)
 
@@ -52,7 +57,7 @@ volc_build_request "$AUDIO_INPUT" "$REQ"
 
 HTTP_CODE=$(curl -s -L -D "$SUB_HDR" -o "$SUB_BODY" -w "%{http_code}" \
   -X POST "https://openspeech.bytedance.com/api/v3/auc/bigmodel/submit" \
-  -H "X-Api-Key: $API_KEY" \
+  -H "@$KEY_HDR" \
   -H "X-Api-Resource-Id: volc.bigasr.auc" \
   -H "X-Api-Request-Id: $REQUEST_ID" \
   -H "X-Api-Sequence: -1" \
@@ -87,7 +92,7 @@ while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
 
   curl -s -L -D "$Q_HDR" -o "$Q_BODY" \
     -X POST "https://openspeech.bytedance.com/api/v3/auc/bigmodel/query" \
-    -H "X-Api-Key: $API_KEY" \
+    -H "@$KEY_HDR" \
     -H "X-Api-Resource-Id: volc.bigasr.auc" \
     -H "X-Api-Request-Id: $REQUEST_ID" \
     "${QUERY_LOGID[@]}" \

@@ -99,14 +99,34 @@ const MIME_TYPES = {
 // 所有请求只信本机来源（2026-11-30 起，SkillHub 审核 S2/S6）。三重校验：
 //   remoteAddress（TCP 层，不可伪造）挡局域网直连；Host/Origin 挡浏览器跨源和 DNS 重绑定（CORS 是 *）。
 // 服务本身也只绑定 127.0.0.1（见文末 server.listen），局域网里的其他设备连不上。
+const ALLOWED_ORIGINS = new Set([`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`, `http://[::1]:${PORT}`]);
 function isLocalRequest(req) {
   const ra = String((req.socket && req.socket.remoteAddress) || '');
   const raOk = ra === '127.0.0.1' || ra === '::1' || ra === '::ffff:127.0.0.1';
   const host = String(req.headers.host || '');
   const hostOk = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
   const origin = req.headers.origin;
-  const originOk = !origin || /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
+  // Origin 只认审核页自己（同端口）：本机其他端口的网页（开发服务器、工作台等）也不能调用这里的接口
+  const originOk = !origin || ALLOWED_ORIGINS.has(origin);
   return raOk && hostOk && originOk;
+}
+// 解析单段 Range 请求头。格式不对、起点越界或 start > end 返回 null（调用方回 416），
+// 否则 createReadStream 会同步抛 ERR_OUT_OF_RANGE，服务进程直接退出。
+function parseByteRange(header, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(header || '').trim());
+  if (!m || (m[1] === '' && m[2] === '') || !(size > 0)) return null;
+  let start, end;
+  if (m[1] === '') {            // bytes=-N：最后 N 个字节
+    const n = parseInt(m[2], 10);
+    if (!(n > 0)) return null;
+    start = Math.max(0, size - n);
+    end = size - 1;
+  } else {
+    start = parseInt(m[1], 10);
+    end = m[2] === '' ? size - 1 : Math.min(parseInt(m[2], 10), size - 1);
+  }
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= size) return null;
+  return { start, end };
 }
 // 审核目录 = 服务启动时的当前目录（3_审核/）。review.html、data.json、audio.mp3 和导出的 MP4/FCPXML 都在这里。
 // 读文件的接口只放行这个目录里的普通文件：先规范化路径，再按真实路径（解开软链接）核对边界。
@@ -284,10 +304,7 @@ function buildReviewLogOrThrow({
 }
 
 const server = http.createServer((req, res) => {
-  // CORS
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  // 不再发 CORS 头：审核页和服务同源，用不上跨源；其他网站的页面读不到这里的响应
 
   if (req.method === 'OPTIONS') {
     res.writeHead(200);
@@ -326,9 +343,9 @@ const server = http.createServer((req, res) => {
     const contentType = ext === '.mp4' ? 'video/mp4' : ext === '.mov' ? 'video/quicktime' : 'video/mp4';
 
     if (req.headers.range) {
-      const range = req.headers.range.replace('bytes=', '').split('-');
-      const start = parseInt(range[0], 10);
-      const end = range[1] ? parseInt(range[1], 10) : stat.size - 1;
+      const r = parseByteRange(req.headers.range, stat.size);
+      if (!r) { res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` }); res.end(); return; }
+      const { start, end } = r;
       res.writeHead(206, {
         'Content-Type': contentType,
         'Content-Range': `bytes ${start}-${end}/${stat.size}`,
@@ -678,9 +695,9 @@ const server = http.createServer((req, res) => {
 
   // 支持 Range 请求（音频/视频拖动）
   if (req.headers.range && (ext === '.mp3' || ext === '.mp4')) {
-    const range = req.headers.range.replace('bytes=', '').split('-');
-    const start = parseInt(range[0], 10);
-    const end = range[1] ? parseInt(range[1], 10) : stat.size - 1;
+    const r = parseByteRange(req.headers.range, stat.size);
+    if (!r) { res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` }); res.end(); return; }
+    const { start, end } = r;
 
     res.writeHead(206, {
       'Content-Type': contentType,

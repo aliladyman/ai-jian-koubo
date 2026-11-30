@@ -24,7 +24,7 @@ function rawGet({ host = '127.0.0.1', port, reqPath, headers = {} }) {
     const req = http.request({ host, port, path: reqPath, method: 'GET', headers }, res => {
       const chunks = [];
       res.on('data', c => chunks.push(c));
-      res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
     });
     req.on('error', reject);
     // 连不上时别一直挂着：3 秒没响应就按超时处理
@@ -106,6 +106,28 @@ test('审核服务：只读审核目录、只接受本机访问、只绑定 127.
     // 负向：非本机 Host（DNS 重绑定）和跨源 Origin
     assert.equal((await rawGet({ port, reqPath: '/', headers: { Host: 'evil.example.com' } })).status, 403);
     assert.equal((await rawGet({ port, reqPath: '/api/download/' + encodeURIComponent(inside), headers: { Origin: 'https://evil.example.com' } })).status, 403);
+
+    // 负向：本机其他端口的网页（开发服务器、工作台）也不算审核页来源；同端口的审核页照常可用
+    assert.equal((await rawGet({ port, reqPath: '/data.json', headers: { Origin: 'http://localhost:3000' } })).status, 403);
+    assert.equal((await rawGet({ port, reqPath: '/data.json', headers: { Origin: `http://127.0.0.1:${port + 1}` } })).status, 403);
+    assert.equal((await rawGet({ port, reqPath: '/data.json', headers: { Origin: `http://127.0.0.1:${port}` } })).status, 200);
+    assert.equal((await rawGet({ port, reqPath: '/data.json', headers: { Origin: `http://localhost:${port}` } })).status, 200);
+    // 不再发 CORS 通配头
+    assert.equal((await rawGet({ port, reqPath: '/' })).headers['access-control-allow-origin'], undefined);
+
+    // 非法 Range 回 416，服务不崩；合法 Range 照常 206
+    fs.writeFileSync(path.join(review, 'audio.mp3'), '0123456789');
+    for (const range of ['bytes=abc', 'bytes=100-', 'bytes=8-3', 'bytes=-0', 'bytes=-']) {
+      assert.equal((await rawGet({ port, reqPath: '/video', headers: { Range: range } })).status, 416, `video ${range}`);
+      assert.equal((await rawGet({ port, reqPath: '/audio.mp3', headers: { Range: range } })).status, 416, `audio ${range}`);
+    }
+    const tail = await rawGet({ port, reqPath: '/audio.mp3', headers: { Range: 'bytes=-3' } });
+    assert.equal(tail.status, 206);
+    assert.equal(tail.body, '789');
+    const head = await rawGet({ port, reqPath: '/audio.mp3', headers: { Range: 'bytes=0-999' } });
+    assert.equal(head.status, 206);
+    assert.equal(head.body, '0123456789');
+    assert.equal((await rawGet({ port, reqPath: '/' })).status, 200, '非法 Range 之后服务仍在运行');
 
     // 负向：从本机的局域网地址连接必须失败（服务只绑定 127.0.0.1）
     const lan = firstLanIPv4();

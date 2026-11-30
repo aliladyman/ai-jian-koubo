@@ -42,7 +42,8 @@ if [ "$WANT_PORT" = "auto" ]; then
 else
   PORT="$WANT_PORT"
 fi
-URL="http://127.0.0.1:$PORT"
+case "$PORT" in ''|*[!0-9]*) echo "❌ 端口必须是数字: $PORT"; exit 1 ;; esac
+URL="http://127.0.0.1:$PORT"  # 服务只绑定本机回环地址，局域网连不上
 
 # ── 单一来源：把「前台启动服务器」写成一个可直接运行 / 双击的脚本 ──────────
 # 所有启动方式（自动开窗、手动兜底）都指向这一个文件，避免到处拼引号、漂移。
@@ -53,8 +54,9 @@ esac
 {
   printf '%s\n' '#!/bin/bash'
   printf '%s\n' '# 双击 / 运行本文件即可（重新）启动审核服务器；审核完直接关掉这个终端窗口即停止。'
-  printf 'cd "%s" || exit 1\n' "$REVIEW_DIR"
-  printf 'exec "%s" "%s" %s "%s"\n' "$NODE_BIN" "$SERVER_JS" "$PORT" "$VIDEO"
+  # 路径用 %q 转义后写入：文件夹或文件名里的 $()、反引号、引号只当普通字符，不会被当成命令执行
+  printf 'cd %q || exit 1\n' "$REVIEW_DIR"
+  printf 'exec %q %q %q %q\n' "$NODE_BIN" "$SERVER_JS" "$PORT" "$VIDEO"
 } > "$LAUNCHER"
 chmod +x "$LAUNCHER"
 
@@ -97,5 +99,5 @@ else
   echo "⚠️ 没能自动开启独立终端（环境可能禁止开新窗口）。"
   echo "   请手动打开一个终端，运行下面这条并【保持窗口开着】，然后访问 $URL ："
   echo
-  echo "      bash \"$LAUNCHER\""
+  printf '      bash %q\n' "$LAUNCHER"
 fi
