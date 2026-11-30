@@ -42,7 +42,7 @@ if [ "$WANT_PORT" = "auto" ]; then
 else
   PORT="$WANT_PORT"
 fi
-URL="http://localhost:$PORT"
+URL="http://127.0.0.1:$PORT"
 
 # ── 单一来源：把「前台启动服务器」写成一个可直接运行 / 双击的脚本 ──────────
 # 所有启动方式（自动开窗、手动兜底）都指向这一个文件，避免到处拼引号、漂移。

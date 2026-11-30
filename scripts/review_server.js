@@ -96,9 +96,9 @@ const MIME_TYPES = {
 };
 
 // ── 本地补丁：新端点的公共工具 ──────────────────────────────────────────
-// 写盘端点只信本机来源。三重校验：
-//   remoteAddress（TCP 层，不可伪造）挡局域网直连；Host/Origin 挡浏览器跨源（CORS 是 *）。
-// 不改 listen 绑定：原版全接口监听，局域网开审核页浏览是既有用法，只把写盘/预览限制在本机。
+// 所有请求只信本机来源（2026-11-30 起，SkillHub 审核 S2/S6）。三重校验：
+//   remoteAddress（TCP 层，不可伪造）挡局域网直连；Host/Origin 挡浏览器跨源和 DNS 重绑定（CORS 是 *）。
+// 服务本身也只绑定 127.0.0.1（见文末 server.listen），局域网里的其他设备连不上。
 function isLocalRequest(req) {
   const ra = String((req.socket && req.socket.remoteAddress) || '');
   const raOk = ra === '127.0.0.1' || ra === '::1' || ra === '::ffff:127.0.0.1';
@@ -107,6 +107,20 @@ function isLocalRequest(req) {
   const origin = req.headers.origin;
   const originOk = !origin || /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin);
   return raOk && hostOk && originOk;
+}
+// 审核目录 = 服务启动时的当前目录（3_审核/）。review.html、data.json、audio.mp3 和导出的 MP4/FCPXML 都在这里。
+// 读文件的接口只放行这个目录里的普通文件：先规范化路径，再按真实路径（解开软链接）核对边界。
+const REVIEW_DIR = fs.realpathSync(process.cwd());
+// 下载接口只给导出产物
+const DOWNLOAD_EXTS = new Set(['.mp4', '.fcpxml', '.srt']);
+function resolveInsideReviewDir(relOrAbs) {
+  if (typeof relOrAbs !== 'string' || relOrAbs === '' || relOrAbs.includes('\0')) return null;
+  const candidate = path.resolve(REVIEW_DIR, relOrAbs);
+  let real;
+  try { real = fs.realpathSync(candidate); } catch (e) { return null; }
+  if (!real.startsWith(REVIEW_DIR + path.sep)) return null;
+  try { if (!fs.statSync(real).isFile()) return null; } catch (e) { return null; }
+  return real;
 }
 // 异步跑 node 子脚本（不用 spawnSync：同步会阻塞事件循环，卡住 /video 流和所有请求）
 function runNode(args, timeoutMs) {
@@ -278,6 +292,12 @@ const server = http.createServer((req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(200);
     res.end();
+    return;
+  }
+
+  if (!isLocalRequest(req)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Forbidden: 审核服务只接受本机访问');
     return;
   }
 
@@ -598,10 +618,20 @@ const server = http.createServer((req, res) => {
 
   // API: 下载文件
   if (req.method === 'GET' && req.url.startsWith('/api/download/')) {
-    const encodedFileName = req.url.replace('/api/download/', '');
-    const fileName = decodeURIComponent(encodedFileName);
-    const filePath = path.resolve(fileName);
-    if (!fs.existsSync(filePath)) {
+    const encodedFileName = req.url.split('?')[0].replace('/api/download/', '');
+    let fileName;
+    try {
+      fileName = decodeURIComponent(encodedFileName);
+    } catch (e) {
+      res.writeHead(400);
+      res.end('Bad Request');
+      return;
+    }
+    // 只放行审核目录里的导出产物（页面传的是导出接口返回的绝对路径，也接受单个文件名）
+    const filePath = DOWNLOAD_EXTS.has(path.extname(fileName).toLowerCase())
+      ? resolveInsideReviewDir(fileName)
+      : null;
+    if (!filePath) {
       res.writeHead(404);
       res.end('Not Found');
       return;
@@ -623,19 +653,26 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // 静态文件服务（从当前目录读取）
-  let filePath = req.url === '/' ? '/review.html' : req.url;
-  filePath = '.' + filePath;
-
-  const ext = path.extname(filePath);
-  const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-
-  // 检查文件是否存在
-  if (!fs.existsSync(filePath)) {
+  // 静态文件服务：只读审核目录（3_审核/）里的文件
+  let urlPath = req.url.split('?')[0];
+  if (urlPath === '/') urlPath = '/review.html';
+  let decodedPath;
+  try {
+    decodedPath = decodeURIComponent(urlPath);
+  } catch (e) {
+    res.writeHead(400);
+    res.end('Bad Request');
+    return;
+  }
+  const filePath = resolveInsideReviewDir('.' + decodedPath);
+  if (!filePath) {
     res.writeHead(404);
     res.end('Not Found');
     return;
   }
+
+  const ext = path.extname(filePath).toLowerCase();
+  const contentType = MIME_TYPES[ext] || 'application/octet-stream';
 
   const stat = fs.statSync(filePath);
 
@@ -665,11 +702,12 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(filePath).pipe(res);
 });
 
-server.listen(PORT, () => {
+// 只绑定本机回环地址：局域网里的其他设备无法连接审核服务
+server.listen(PORT, '127.0.0.1', () => {
   // 落地两个文件到当前目录（3_审核/），让 agent / 用户随时能找到地址并重启：
   //   server_url.txt      — 浏览器要打开的地址
   //   .review_server.pid  — 进程号，用于停止/排障（kill $(cat .review_server.pid)）
-  const url = `http://localhost:${PORT}`;
+  const url = `http://127.0.0.1:${PORT}`;
   try {
     fs.writeFileSync('server_url.txt', url + '\n');
     fs.writeFileSync('.review_server.pid', String(process.pid) + '\n');
@@ -679,7 +717,7 @@ server.listen(PORT, () => {
   console.log('READY_PORT=' + PORT);
   console.log(`
 🎬 审核服务器已启动
-📍 地址: http://localhost:${PORT}
+📍 地址: http://127.0.0.1:${PORT}（只允许本机访问）
 📹 视频: ${VIDEO_FILE}
 
 操作说明:

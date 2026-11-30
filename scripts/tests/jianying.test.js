@@ -47,7 +47,7 @@ test('HTTP native export rejects remote requests and matches the canonical FCPXM
   const child=spawn(process.execPath,[path.resolve(__dirname,'../review_server.js'),String(port),source],{cwd:review,env:{...process.env,JIANYING_DRAFT_ROOT:draftRoot},stdio:['ignore','pipe','pipe']});
   try {
     await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('startup timeout')),10000);child.stdout.on('data',b=>{if(String(b).includes('READY_PORT=')){clearTimeout(timer);resolve();}});child.once('exit',()=>{clearTimeout(timer);reject(Error('server exited'));});});
-    const post=(finalSelected,headers={})=>fetch(`http://localhost:${port}/api/jianying`,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify({finalSelected,opts:{preserveNaturalPauses:true}})});
+    const post=(finalSelected,headers={})=>fetch(`http://127.0.0.1:${port}/api/jianying`,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify({finalSelected,opts:{preserveNaturalPauses:true}})});
     assert.equal((await post([1],{Origin:'https://example.com'})).status,403);
     assert.equal((await post([999])).status,500);
     const response=await post([1]);const result=await response.json();assert.equal(response.status,200,JSON.stringify(result));

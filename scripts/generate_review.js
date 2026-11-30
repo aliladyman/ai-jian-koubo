@@ -174,4 +174,4 @@ try {
 console.log('');
 console.log('✅ 审核数据准备完成');
 console.log('   启动服务器: node review_server.js');
-console.log('   打开: http://localhost:8899');
+console.log('   打开: http://127.0.0.1:8899');

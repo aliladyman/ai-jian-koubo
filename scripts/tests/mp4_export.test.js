@@ -34,7 +34,7 @@ test('MP4 HTTP 导出：删除中间段、原声、帧内容、下载、空选�
       child.stdout.on('data', d => { if (String(d).includes('READY_PORT=')) { clearTimeout(timer); resolve(); } });
       child.once('exit', () => { clearTimeout(timer); reject(new Error('server exited')); });
     });
-    const base = `http://localhost:${port}`;
+    const base = `http://127.0.0.1:${port}`;
     const post = (finalSelected, headers={}) => fetch(base+'/api/mp4', {method:'POST', headers:{'Content-Type':'application/json',...headers}, body:JSON.stringify({finalSelected,opts:{preserveNaturalPauses:true}})});
     assert.equal((await post([1], {Origin:'https://example.com'})).status, 403);
     const pending = post([1]);
